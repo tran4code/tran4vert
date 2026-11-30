@@ -129,21 +129,29 @@ class Database:
             return 200, {**self.state, "role": role, "me": me}
         if name == "log_set":
             rows = self.state.setdefault("logs", [])
-            same = [r for r in rows if (r["athlete"], r["cycle"], r["week"], r["dow"], r["block"], r["set"])
-                    == (body["p_athlete"], body["p_cycle"], body["p_week"], body["p_dow"], body["p_block"], body["p_set"])]
+            same = [r for r in rows if (r["athlete"], r["cycle"], r["week"], r["dow"], r["block"], r["set"], r["date"])
+                    == (body["p_athlete"], body["p_cycle"], body["p_week"], body["p_dow"], body["p_block"], body["p_set"], body["p_date"])]
             for r in same:
                 rows.remove(r)
             if body["p_done"]:
                 rows.append({"athlete": body["p_athlete"], "cycle": body["p_cycle"], "week": body["p_week"], "dow": body["p_dow"],
-                             "block": body["p_block"], "set": body["p_set"], "weight": body["p_weight"]})
+                             "block": body["p_block"], "set": body["p_set"], "weight": body["p_weight"], "date": body["p_date"]})
             return 200, None
         if name == "finish_session":
             rows = self.state.setdefault("finishes", [])
-            rows[:] = [r for r in rows if (r["athlete"], r["cycle"], r["week"], r["dow"])
-                       != (body["p_athlete"], body["p_cycle"], body["p_week"], body["p_dow"])]
+            rows[:] = [r for r in rows if (r["athlete"], r["cycle"], r["week"], r["dow"], r["date"])
+                       != (body["p_athlete"], body["p_cycle"], body["p_week"], body["p_dow"], body["p_date"])]
             if body["p_done"]:
                 rows.append({"athlete": body["p_athlete"], "cycle": body["p_cycle"], "week": body["p_week"],
-                             "dow": body["p_dow"], "at": "2026-12-01T09:00:00.000Z"})
+                             "dow": body["p_dow"], "at": "2026-12-01T09:00:00.000Z", "date": body["p_date"]})
+            return 200, None
+        if name == "set_start_date":
+            if role == "athlete" and body["p_athlete"] != me:
+                return 400, {"message": "not_yours"}
+            for a in self.state["athletes"]:
+                if a["id"] == body["p_athlete"]:
+                    a["start"] = body["p_start"]
+            self.state["moves"] = [m for m in self.state["moves"] if m["athlete"] != body["p_athlete"]]
             return 200, None
         if name == "add_max":
             if role == "athlete" and body["p_athlete"] != me:
@@ -274,11 +282,11 @@ def run_engine(p, engine, origin):
     sent = [c for c in db.calls[calls:] if c[0] == "log_set"]
     check(
         len(sent) == 1 and sent[0][1]["p_athlete"] == 1 and sent[0][1]["p_block"] == 1 and sent[0][1]["p_set"] == 1
-        and sent[0][1]["p_weight"] == 235 and sent[0][1]["p_done"] is True,
+        and sent[0][1]["p_weight"] == 235 and sent[0][1]["p_done"] is True and sent[0][1]["p_date"] == "2026-12-01",
         f"a checked set is sent with its place and weight {sent}",
     )
     # Jo finished this session already (the pretend database has it): Sam is nudged, and reading it is remembered.
-    db.state["finishes"] = [{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "2026-12-01T08:00:00.000Z"}]
+    db.state["finishes"] = [{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "2026-12-01T08:00:00.000Z", "date": "2026-12-01"}]
 
     before = len(db.calls)
     page.reload()
@@ -323,6 +331,17 @@ def run_engine(p, engine, origin):
     check(page.is_disabled("#max-form button:text-is('Save max')"), "offline, the change buttons are off")
 
     db.up = True
+    # Sam starts fresh: the call carries Sam's own number and this week's Monday, and Today says where Sam is.
+    page.reload()
+    page.wait_for_selector("body[data-screen='today']", state="attached")
+    page.wait_for_function("() => document.getElementById('message').textContent === ''", polling=100)
+    page.click("#place button:text-is('Change start date')")
+    calls = len(db.calls)
+    page.click("#start-form button:text-is('Start fresh this week')")
+    page.wait_for_selector("#place:has-text('Started Mon 30 Nov')", state="attached")
+    sent = [c for c in db.calls[calls:] if c[0] == "set_start_date"]
+    check(len(sent) == 1 and sent[0][1]["p_athlete"] == 1 and sent[0][1]["p_start"] == "2026-11-30",
+          f"starting fresh sends the athlete's own start, this week's Monday {sent}")
     page.click("#who button")
     page.wait_for_selector("#phone", state="attached")
     page.click("#phone button:text-is('Forget this phone')")

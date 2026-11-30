@@ -44,6 +44,12 @@ One row per assumption, surprise or open item. **Kind** is *divergence* (what wa
 | R2.27 | worklist | The live database holds checks and finishes. | Not until the person runs `supabase/schema.sql` again (it adds `logs` and `finishes` and two functions). Until then the page works and a tick fails with a message. | | | person |
 | R2.28 | divergence | One weight box per lift (the first logging build). | The person asked for a weight for each set, with the ramp-up left to the athlete and a sub-goal that completes when everything is filled. | Each set has its own weight and check. The program's percentage starts only the working sets (the last N of the lift); ramp-up sets start empty; a lift with no percentage starts each set at the weight of the set before. A lift shows "Warm-up a of b, working sets c of d" as it fills and "Complete" when every set is checked. The session's button says "Everything is checked. Finish session" when every box is checked, and the athlete still taps it (it also starts the message to the rival). | `screens.rs` | done |
 | R2.29 | worklist | A finished lift finishes the session by itself. | It does not: finishing is a tap, because it tells the other athlete. The person may want it automatic; say so. | | | person |
+| R2.30 | divergence | A checked set belongs to a session of the program. | An athlete back from a trip wanted to start fresh; with checks keyed only by the program day, the old ticks would show again. | Checks and finishes now carry the date the session was done on. A fresh start shows empty boxes and keeps the old ones as history. The schema gives rows made before this the date their session fell on under the athlete's start, so nothing logged is lost. | `screens.rs` (fresh start), `schema.sql` | done |
+| R2.31 | divergence | "First to finish" compares the same session of the program. | Two athletes on different weeks (one started fresh) would never race. | Messages compare one calendar day: who finished their session today, who lifted more on the same lift today. | `rivalry.rs`, `screens.rs` | done |
+| R2.32 | divergence | Only the coach sets start dates (PLAN decision 14). | The person asked that athletes set their own. | Today shows "Cycle One, week 2 of 4. Started Mon 23 Nov." with "Change start date": a Monday, or "Start fresh this week". It clears that athlete's moved sessions. The database lets an athlete set their own and the coach anyone's. | `screens.rs`, `schema.sql` | done |
+| R2.33 | worklist | The live database takes the dated calls. | The page now sends a date with each check and finish, and the old functions do not take one: checks fail until `supabase/schema.sql` is run again. | Run it right after this publish. | | person |
+| R2.34 | finding | A library hold's boxes match its prescription. | A day can override a hold's dose in words ("2 sets of 20 seconds") while the library item says 3 sets; the boxes follow the library item. | Left as is; the person says if the program file should carry the set count on the day. | | open |
+| R2.35 | divergence | A circuit or a hold is checked off once. | The person asked to check off each isometric set and each stretch. | A library hold has a box per set (no weight); each item of a circuit or check-in has its own Done; the block shows "2 of 3 done" and "Complete". | `screens.rs` | done |
 
 ## Strings written by the agent
 
@@ -308,3 +314,14 @@ Each reader-visible string the agent wrote, with its key, for the person to read
 | `set_progress` | {a} of {b} sets |
 | `lift_complete` | Complete |
 | `finish_ready` | Everything is checked. Finish session |
+| `set_box_working` | Set {n} (working) |
+| `items_progress` | {a} of {b} done |
+| `place_text` | {cycle}, week {week} of {weeks}. Started {date}. |
+| `place_before` | Your cycle 1 week 1 starts on {date}. |
+| `place_change` | Change start date |
+| `start_heading` | Start date |
+| `start_text` | Pick the Monday your cycle 1 week 1 begins. Moved sessions are cleared; checked sets and maxes stay in your history. |
+| `start_field` | Monday |
+| `start_this_week` | Start fresh this week |
+| `start_save` | Save start date |
+| `err_start_mine` | The start date must be a Monday. |

@@ -93,6 +93,10 @@ pub struct LogRec {
     /// The weight lifted, in lb, when the athlete gave one.
     #[serde(default)]
     pub weight: Option<u32>,
+    /// The date the session was done on, `YYYY-MM-DD`. A session done again after a fresh
+    /// start is a new date, so its boxes start empty and the old ones stay as history.
+    #[serde(default)]
+    pub date: String,
 }
 
 /// An athlete finished a session. `at` orders finishes: the database's time, or a counter in the demo.
@@ -103,6 +107,9 @@ pub struct FinishRec {
     pub week: u32,
     pub dow: u8,
     pub at: String,
+    /// The date the session was finished for, `YYYY-MM-DD`.
+    #[serde(default)]
+    pub date: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,6 +297,8 @@ pub fn apply(data: &mut Data, request: &Request) -> Result<(), String> {
                 .find(|x| x.id == athlete)
                 .ok_or_else(|| format!("There is no athlete {athlete}."))?;
             rec.start = start;
+            // A fresh start: sessions moved under the old start would land on the wrong days.
+            data.moves.retain(|m| m.athlete != athlete);
         }
         "set_goal" => {
             let athlete = number(a, "athlete")?;
@@ -320,6 +329,7 @@ pub fn apply(data: &mut Data, request: &Request) -> Result<(), String> {
                             .map_err(|_| "The weight is too large.".to_string())?,
                     ),
                 },
+                date: text(a, "date")?.to_string(),
             };
             let done = a
                 .get("done")
@@ -332,6 +342,9 @@ pub fn apply(data: &mut Data, request: &Request) -> Result<(), String> {
                 .ok_or_else(|| "That session is not in the program.".to_string())?;
             if rec.block as usize >= slot.day.blocks.len() || rec.set > MAX_SETS {
                 return Err("That block or set is not in the session.".into());
+            }
+            if dates::parse(&rec.date).is_none() {
+                return Err(format!("\"{}\" is not a date.", rec.date));
             }
             if rec.weight.is_some_and(|w| w == 0 || w > MAX_WEIGHT) {
                 return Err("The weight is out of range.".into());
@@ -348,7 +361,11 @@ pub fn apply(data: &mut Data, request: &Request) -> Result<(), String> {
                 week: u32::try_from(number(a, "week")?).map_err(|_| "The week is too large.".to_string())?,
                 dow: u8::try_from(number(a, "dow")?).map_err(|_| "The day is too large.".to_string())?,
                 at: String::new(),
+                date: text(a, "date")?.to_string(),
             };
+            if dates::parse(&rec.date).is_none() {
+                return Err(format!("\"{}\" is not a date.", rec.date));
+            }
             let done = a
                 .get("done")
                 .and_then(Value::as_bool)
@@ -360,7 +377,11 @@ pub fn apply(data: &mut Data, request: &Request) -> Result<(), String> {
                 return Err("That session is not in the program.".into());
             }
             data.finishes.retain(|f| {
-                !(f.athlete == rec.athlete && f.cycle == rec.cycle && f.week == rec.week && f.dow == rec.dow)
+                !(f.athlete == rec.athlete
+                    && f.cycle == rec.cycle
+                    && f.week == rec.week
+                    && f.dow == rec.dow
+                    && f.date == rec.date)
             });
             if done {
                 // The demo has no database clock: a counter keeps the order of finishes.
@@ -402,6 +423,7 @@ fn same_log(a: &LogRec, b: &LogRec) -> bool {
         && a.dow == b.dow
         && a.block == b.block
         && a.set == b.set
+        && a.date == b.date
 }
 
 fn same_session(a: &MoveRec, b: &MoveRec) -> bool {

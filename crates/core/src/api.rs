@@ -48,6 +48,16 @@ struct LogKey {
     block: u32,
     #[serde(default)]
     set: u32,
+    date: String,
+}
+
+/// A session and the date it was done on, for finishing it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct FinishKey {
+    cycle: String,
+    week: u32,
+    dow: u8,
+    date: String,
 }
 
 /// A session of the program, named the way the database names it.
@@ -101,6 +111,9 @@ pub struct State {
     /// Ids of the messages already read on this phone.
     #[serde(default)]
     pub seen: Vec<String>,
+    /// Today shows the form for changing the athlete's start date.
+    #[serde(default)]
+    pub editing_start: bool,
 }
 
 /// The new state, the calls to make, the sign-in to send with them, and a message.
@@ -286,6 +299,7 @@ pub fn start(strings_json: &str, glossary_md: &str, today: &str) -> String {
             names: Vec::new(),
             pick_for: None,
             seen: Vec::new(),
+            editing_start: false,
         };
         Ok(render(state, hints, Vec::new(), String::new(), String::new()))
     };
@@ -471,6 +485,7 @@ fn step(mut st: State, name: &str, value: &str) -> Out {
                     && l.dow == key.dow
                     && l.block == key.block
                     && l.set == set
+                    && l.date == key.date
             });
             let typed = form.field("weight");
             let weight = if name == "set.toggle" && !typed.is_empty() {
@@ -483,7 +498,7 @@ fn step(mut st: State, name: &str, value: &str) -> Out {
                 Request::new(
                     "log_set",
                     json!({"athlete": athlete, "cycle": key.cycle, "week": key.week, "dow": key.dow,
-                           "block": key.block, "set": set, "weight": weight, "done": !was_done}),
+                           "block": key.block, "set": set, "weight": weight, "done": !was_done, "date": key.date}),
                 ),
             )
             .map_err(|_| s.t("err_log"))?;
@@ -492,13 +507,13 @@ fn step(mut st: State, name: &str, value: &str) -> Out {
         "session.finish" | "session.unfinish" => {
             let data = need_data(&st)?;
             let athlete = need_athlete(&st)?;
-            let key = key_of(value)?;
+            let key: FinishKey = serde_json::from_str(value).map_err(|_| s.t("err_log"))?;
             let request = checked(
                 data,
                 Request::new(
                     "finish_session",
                     json!({"athlete": athlete, "cycle": key.cycle, "week": key.week, "dow": key.dow,
-                           "done": name == "session.finish"}),
+                           "date": key.date, "done": name == "session.finish"}),
                 ),
             )
             .map_err(|_| s.t("err_log"))?;
@@ -741,6 +756,31 @@ fn step(mut st: State, name: &str, value: &str) -> Out {
             }
             let id = number(value, "err_no_note", &s)?;
             requests.push(Request::new("delete_note", json!({"id": id})));
+        }
+        "start.edit" => st.editing_start = true,
+        "start.cancel" => st.editing_start = false,
+        "start.mine" | "start.this_week" => {
+            let data = need_data(&st)?;
+            let athlete = need_athlete(&st)?;
+            // An athlete sets their own start; the coach may set it for whoever they are looking at.
+            if !data.is_coach() && data.me.is_some_and(|me| me != athlete) {
+                return Err(s.t("err_not_you"));
+            }
+            let start = if name == "start.this_week" {
+                let today = dates::parse(&st.today).unwrap_or(0);
+                dates::format(dates::monday_on_or_before(today))
+            } else {
+                Form::parse(value)?.field("start")
+            };
+            let request = checked(
+                data,
+                Request::new("set_start_date", json!({"athlete": athlete, "start": start})),
+            )
+            .map_err(|_| s.t("err_start_mine"))?;
+            requests.push(request);
+            st.editing_start = false;
+            st.day = None;
+            st.week_offset = 0;
         }
         "start.set" => {
             let data = need_data(&st)?;

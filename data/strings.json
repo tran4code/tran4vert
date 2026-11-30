@@ -257,5 +257,15 @@
   "set_progress": "{a} of {b} sets",
   "lift_complete": "Complete",
   "finish_ready": "Everything is checked. Finish session",
-  "set_box_working": "Set {n} (working)"
+  "set_box_working": "Set {n} (working)",
+  "items_progress": "{a} of {b} done",
+  "place_text": "{cycle}, week {week} of {weeks}. Started {date}.",
+  "place_before": "Your cycle 1 week 1 starts on {date}.",
+  "place_change": "Change start date",
+  "start_heading": "Start date",
+  "start_text": "Pick the Monday your cycle 1 week 1 begins. Moved sessions are cleared; checked sets and maxes stay in your history.",
+  "start_field": "Monday",
+  "start_this_week": "Start fresh this week",
+  "start_save": "Save start date",
+  "err_start_mine": "The start date must be a Monday."
 }

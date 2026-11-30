@@ -17,7 +17,9 @@ use crate::schedule::{self, CYCLE_WEEKS};
 use crate::ui::{Action, Choice, Field, Header, NavItem, Panel, Row, SetBox};
 
 /// Action names that change shared data; they are off while the phone is offline.
-pub const CHANGES: [&str; 18] = [
+pub const CHANGES: [&str; 20] = [
+    "start.mine",
+    "start.this_week",
     "set.toggle",
     "block.toggle",
     "session.finish",
@@ -482,6 +484,11 @@ fn session_key(slot: &schedule::Slot<'_>) -> MoveKey {
     }
 }
 
+/// A session and the date it is done on, for finishing it.
+fn finish_value(key: &MoveKey, day: &str) -> String {
+    serde_json::json!({"cycle": key.cycle, "week": key.week, "dow": key.dow, "date": day}).to_string()
+}
+
 fn key_value(key: &MoveKey) -> String {
     serde_json::json!({"cycle": key.cycle, "week": key.week, "dow": key.dow}).to_string()
 }
@@ -515,11 +522,13 @@ pub fn day_panels(ctx: &Ctx, date: i64) -> Vec<Panel> {
                         )
                     );
                 }
+                let day = dates::format(date);
                 let finished = ctx.data.finishes.iter().any(|f| {
                     f.athlete == ctx.athlete.id
                         && f.cycle == key.cycle
                         && f.week == key.week
                         && f.dow == key.dow
+                        && f.date == day
                 });
                 if finished {
                     p.marker = if p.marker.is_empty() {
@@ -529,7 +538,7 @@ pub fn day_panels(ctx: &Ctx, date: i64) -> Vec<Panel> {
                     };
                     p.actions.push(Action::new(
                         "session.unfinish",
-                        &key_value(&key),
+                        &finish_value(&key, &day),
                         &s.t("finish_undo"),
                     ));
                 } else {
@@ -540,7 +549,7 @@ pub fn day_panels(ctx: &Ctx, date: i64) -> Vec<Panel> {
                         s.t("finish_button")
                     };
                     p.actions
-                        .push(Action::new("session.finish", &key_value(&key), &label));
+                        .push(Action::new("session.finish", &finish_value(&key, &day), &label));
                 }
                 p.actions
                     .push(Action::new("move.start", &key_value(&key), &s.t("move_button")));
@@ -619,6 +628,8 @@ fn checks(
 ) -> (usize, usize) {
     let s = ctx.s;
     let me = ctx.athlete.id;
+    // Checks belong to the date the session is done on: after a fresh start the boxes are empty again.
+    let day = dates::format(date);
     let logged = |block: usize, set: u32| {
         ctx.data.logs.iter().find(|l| {
             l.athlete == me
@@ -627,13 +638,14 @@ fn checks(
                 && l.dow == key.dow
                 && l.block as usize == block
                 && l.set == set
+                && l.date == day
         })
     };
     let (mut done, mut total) = (0, 0);
     for (i, block) in slot.day.blocks.iter().enumerate() {
         let Some(row) = rows.get_mut(i) else { continue };
         let value = |set: u32| {
-            serde_json::json!({"cycle": key.cycle, "week": key.week, "dow": key.dow, "block": i, "set": set})
+            serde_json::json!({"cycle": key.cycle, "week": key.week, "dow": key.dow, "block": i, "set": set, "date": day})
                 .to_string()
         };
         let sets = block
@@ -721,6 +733,37 @@ fn checks(
             if ramp_done + work_done == sets as usize {
                 row.marker = s.t("lift_complete");
             }
+        } else if let Some(n) = item_count(ctx, block) {
+            // A library hold has sets and a circuit has items: each is checked off on its own.
+            let hold = held_sets(ctx, block);
+            let mut ticked = 0;
+            for k in 1..=n {
+                let on = logged(i, k).is_some();
+                total += 1;
+                done += usize::from(on);
+                ticked += usize::from(on);
+                let label = if hold {
+                    s.f("set_box", &[("n", &k.to_string())])
+                } else {
+                    s.t("block_box")
+                };
+                let action = Action::new("set.toggle", &value(k), &label).pressed(on);
+                match row.rows.get_mut((k - 1) as usize).filter(|_| !hold) {
+                    Some(item) => item.actions.push(action),
+                    None => row.sets.push(SetBox {
+                        action,
+                        field: None,
+                        working: false,
+                    }),
+                }
+            }
+            row.progress = s.f(
+                "items_progress",
+                &[("a", &ticked.to_string()), ("b", &n.to_string())],
+            );
+            if ticked == n as usize {
+                row.marker = s.t("lift_complete");
+            }
         } else if block.kind() != Some(BlockKind::Note) {
             let on = logged(i, 0).is_some();
             total += 1;
@@ -730,6 +773,71 @@ fn checks(
         }
     }
     (done, total)
+}
+
+/// For a library hold, how many sets it has; for a circuit or check-in, how many items. None for the rest.
+fn item_count(ctx: &Ctx, block: &Block) -> Option<u32> {
+    let item = ctx.data.program.library.get(block.reference.as_ref()?)?;
+    let n = if item.kind == "hold" {
+        item.sets?
+    } else {
+        u32::try_from(item.items.len()).ok()?
+    };
+    (n > 0 && n <= crate::data::MAX_SETS).then_some(n)
+}
+
+fn held_sets(ctx: &Ctx, block: &Block) -> bool {
+    block
+        .reference
+        .as_ref()
+        .and_then(|r| ctx.data.program.library.get(r))
+        .is_some_and(|item| item.kind == "hold")
+}
+
+/// Where the athlete is in the program today, and a way to start again.
+fn place(ctx: &Ctx) -> Vec<Panel> {
+    let s = ctx.s;
+    let Some(start) = dates::parse(&ctx.athlete.start) else {
+        return Vec::new();
+    };
+    let number = schedule::week_number(start, ctx.today);
+    let text = if number < 0 {
+        s.f("place_before", &[("date", &long_date(s, start))])
+    } else {
+        let cycle = (number / CYCLE_WEEKS) as usize;
+        let name = ctx
+            .data
+            .program
+            .cycles
+            .get(cycle)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| s.f("cycle_n", &[("n", &(cycle + 1).to_string())]));
+        s.f(
+            "place_text",
+            &[
+                ("cycle", &name),
+                ("week", &(number % CYCLE_WEEKS + 1).to_string()),
+                ("weeks", &CYCLE_WEEKS.to_string()),
+                ("date", &short_date(s, start)),
+            ],
+        )
+    };
+    let mut p = Panel::new("place", "text").text(&text);
+    if !ctx.st.editing_start {
+        p.actions = vec![Action::new("start.edit", "", &s.t("place_change"))];
+        return vec![p];
+    }
+    let mut form = Panel::new("start-form", "form")
+        .heading(&s.t("start_heading"))
+        .text(&s.t("start_text"));
+    let this_monday = dates::format(dates::monday_on_or_before(ctx.today));
+    form.fields = vec![Field::new("start", &s.t("start_field"), "date", &this_monday)];
+    form.actions = vec![
+        Action::new("start.this_week", "", &s.t("start_this_week")),
+        Action::new("start.mine", "", &s.t("start_save")),
+        Action::new("start.cancel", "", &s.t("cancel")),
+    ];
+    vec![p, form]
 }
 
 /// The message to show on Today, if there is one not yet read.
@@ -755,6 +863,7 @@ pub fn today(ctx: &Ctx) -> (String, Vec<Panel>) {
     // A message about today's session, shown over everything else until it is read.
     if date == ctx.today {
         panels.extend(popup(ctx));
+        panels.extend(place(ctx));
     }
     panels.extend(day_panels(ctx, date));
     if date != ctx.today {

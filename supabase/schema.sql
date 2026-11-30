@@ -85,7 +85,8 @@ create table if not exists public.logs (
   block int not null check (block between 0 and 60),
   set_no int not null check (set_no between 0 and 20),
   weight int check (weight between 1 and 1500),
-  primary key (athlete, cycle, week, dow, block, set_no)
+  on_date date not null,
+  primary key (athlete, cycle, week, dow, block, set_no, on_date)
 );
 
 -- Sessions an athlete has finished, with the database's time, so "first to finish" has an order.
@@ -95,8 +96,31 @@ create table if not exists public.finishes (
   week int not null check (week between 1 and 4),
   dow int not null check (dow between 0 and 6),
   at timestamptz not null default now(),
-  primary key (athlete, cycle, week, dow)
+  on_date date not null,
+  primary key (athlete, cycle, week, dow, on_date)
 );
+
+-- Checks and finishes are kept by the date the session was done on, so an athlete who
+-- starts fresh gets empty boxes and keeps the old ones as history. Rows from before
+-- dates were kept are given the date their session fell on under the athlete's start.
+alter table public.logs add column if not exists on_date date;
+alter table public.finishes add column if not exists on_date date;
+update public.logs l set on_date = a.start
+    + 28 * (c.ord - 1)::int + 7 * (l.week - 1) + l.dow
+  from public.athletes a, public.program p, jsonb_array_elements(p.body -> 'cycles') with ordinality c(cycle, ord)
+  where l.on_date is null and a.id = l.athlete and p.id = 1 and c.cycle ->> 'id' = l.cycle;
+update public.finishes f set on_date = a.start
+    + 28 * (c.ord - 1)::int + 7 * (f.week - 1) + f.dow
+  from public.athletes a, public.program p, jsonb_array_elements(p.body -> 'cycles') with ordinality c(cycle, ord)
+  where f.on_date is null and a.id = f.athlete and p.id = 1 and c.cycle ->> 'id' = f.cycle;
+delete from public.logs where on_date is null;
+delete from public.finishes where on_date is null;
+alter table public.logs alter column on_date set not null;
+alter table public.finishes alter column on_date set not null;
+alter table public.logs drop constraint if exists logs_pkey;
+alter table public.logs add constraint logs_pkey primary key (athlete, cycle, week, dow, block, set_no, on_date);
+alter table public.finishes drop constraint if exists finishes_pkey;
+alter table public.finishes add constraint finishes_pkey primary key (athlete, cycle, week, dow, on_date);
 
 create table if not exists public.cycle_notes (
   cycle text primary key,
@@ -216,10 +240,12 @@ begin
     'cycle_notes', coalesce((select jsonb_agg(jsonb_build_object('cycle', cycle, 'text', text) order by cycle)
         from public.cycle_notes), '[]'::jsonb),
     'logs', coalesce((select jsonb_agg(jsonb_build_object('athlete', athlete, 'cycle', cycle, 'week', week,
-        'dow', dow, 'block', block, 'set', set_no, 'weight', weight) order by athlete, cycle, week, dow, block, set_no)
+        'dow', dow, 'block', block, 'set', set_no, 'weight', weight, 'date', to_char(on_date, 'YYYY-MM-DD'))
+        order by athlete, on_date, cycle, week, dow, block, set_no)
         from public.logs), '[]'::jsonb),
     'finishes', coalesce((select jsonb_agg(jsonb_build_object('athlete', athlete, 'cycle', cycle, 'week', week,
-        'dow', dow, 'at', to_char(at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) order by at)
+        'dow', dow, 'at', to_char(at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'date', to_char(on_date, 'YYYY-MM-DD')) order by at)
         from public.finishes), '[]'::jsonb)
   );
 end $$;
@@ -338,44 +364,54 @@ begin
   delete from public.voice_notes where id = p_id;
 end $$;
 
+-- An athlete sets their own start (a fresh start); the coach may set anyone's.
+-- Sessions moved under the old start would land on the wrong days, so they are cleared.
 create or replace function public.set_start_date(p_code text, p_athlete int, p_start text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
-  perform private.need_coach(p_code);
+  perform private.can_act(p_code, p_athlete);
   update public.athletes set start = private.as_date(p_start) where id = p_athlete;
   if not found then raise exception 'no_such_athlete'; end if;
+  delete from public.moves where athlete = p_athlete;
 end $$;
 
+-- The old signature (no date) is replaced by one with the date the session is done on.
+drop function if exists public.log_set(text, int, text, int, int, int, int, int, boolean);
 create or replace function public.log_set(p_code text, p_athlete int, p_cycle text, p_week int, p_dow int,
-                                          p_block int, p_set int, p_weight int, p_done boolean)
+                                          p_block int, p_set int, p_weight int, p_done boolean, p_date text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
+declare d date := private.as_date(p_date);
 begin
   perform private.can_act(p_code, p_athlete);
   if not exists (select 1 from public.athletes where id = p_athlete) then raise exception 'no_such_athlete'; end if;
   if not exists (select 1 from public.program, jsonb_array_elements(body -> 'cycles') c
                  where id = 1 and c ->> 'id' = p_cycle) then raise exception 'no_such_session'; end if;
   if p_done then
-    insert into public.logs (athlete, cycle, week, dow, block, set_no, weight)
-    values (p_athlete, p_cycle, p_week, p_dow, p_block, p_set, p_weight)
-    on conflict (athlete, cycle, week, dow, block, set_no) do update set weight = excluded.weight;
+    insert into public.logs (athlete, cycle, week, dow, block, set_no, weight, on_date)
+    values (p_athlete, p_cycle, p_week, p_dow, p_block, p_set, p_weight, d)
+    on conflict (athlete, cycle, week, dow, block, set_no, on_date) do update set weight = excluded.weight;
   else
     delete from public.logs where athlete = p_athlete and cycle = p_cycle and week = p_week and dow = p_dow
-      and block = p_block and set_no = p_set;
+      and block = p_block and set_no = p_set and on_date = d;
   end if;
 end $$;
 
-create or replace function public.finish_session(p_code text, p_athlete int, p_cycle text, p_week int, p_dow int, p_done boolean)
+drop function if exists public.finish_session(text, int, text, int, int, boolean);
+create or replace function public.finish_session(p_code text, p_athlete int, p_cycle text, p_week int, p_dow int,
+                                                 p_done boolean, p_date text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
+declare d date := private.as_date(p_date);
 begin
   perform private.can_act(p_code, p_athlete);
   if not exists (select 1 from public.athletes where id = p_athlete) then raise exception 'no_such_athlete'; end if;
   if not exists (select 1 from public.program, jsonb_array_elements(body -> 'cycles') c
                  where id = 1 and c ->> 'id' = p_cycle) then raise exception 'no_such_session'; end if;
   if p_done then
-    insert into public.finishes (athlete, cycle, week, dow) values (p_athlete, p_cycle, p_week, p_dow)
-    on conflict (athlete, cycle, week, dow) do nothing;
+    insert into public.finishes (athlete, cycle, week, dow, on_date) values (p_athlete, p_cycle, p_week, p_dow, d)
+    on conflict (athlete, cycle, week, dow, on_date) do nothing;
   else
-    delete from public.finishes where athlete = p_athlete and cycle = p_cycle and week = p_week and dow = p_dow;
+    delete from public.finishes where athlete = p_athlete and cycle = p_cycle and week = p_week and dow = p_dow
+      and on_date = d;
   end if;
 end $$;
 
@@ -415,7 +451,7 @@ revoke all on schema private from public, anon, authenticated;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function
   public.get_names(), public.get_avatar(int),
-  public.log_set(text, int, text, int, int, int, int, int, boolean), public.finish_session(text, int, text, int, int, boolean), public.set_avatar(text, int, text, text), public.set_goal(text, int, int),
+  public.log_set(text, int, text, int, int, int, int, int, boolean, text), public.finish_session(text, int, text, int, int, boolean, text), public.set_avatar(text, int, text, text), public.set_goal(text, int, int),
   public.get_state(text), public.get_note_audio(text, bigint),
   public.add_max(text, int, text, int, text), public.delete_max(text, bigint),
   public.move_session(text, int, text, int, int, text), public.undo_move(text, int, text, int, int),

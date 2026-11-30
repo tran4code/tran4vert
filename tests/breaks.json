@@ -240,8 +240,8 @@
   {
     "name": "an athlete sets start dates",
     "file": "crates/core/src/api.rs",
-    "find": "            if !data.is_coach() {\n                return Err(s.t(\"err_not_coach\"));\n            }\n            let form = Form::parse(value)?;\n            for a in &data.athletes {",
-    "replace": "            let form = Form::parse(value)?;\n            for a in &data.athletes {",
+    "find": "        \"start.set\" => {\n            let data = need_data(&st)?;\n            if !data.is_coach() {\n                return Err(s.t(\"err_not_coach\"));\n            }",
+    "replace": "        \"start.set\" => {\n            let data = need_data(&st)?;",
     "test": "only_the_coach_has_the_coach_screen_and_its_changes"
   },
   {
@@ -303,8 +303,8 @@
   {
     "name": "a second address in the policy",
     "file": "web/index.html",
-    "find": "connect-src 'self';",
-    "replace": "connect-src 'self' https://evil.example;",
+    "find": "connect-src 'self' https://eqkromjfmsarwtzomtvs.supabase.co;",
+    "replace": "connect-src 'self' https://eqkromjfmsarwtzomtvs.supabase.co https://evil.example;",
     "test": "every_page_connects_only_to_itself_and_the_configured_address"
   },
   {
@@ -457,15 +457,15 @@
   {
     "name": "a set shows checked when it is not",
     "file": "crates/core/src/view.rs",
-    "find": "                let on = logged(i, n).is_some();",
-    "replace": "                let on = logged(i, n).is_none();",
+    "find": "                let on = log.is_some();",
+    "replace": "                let on = log.is_none();",
     "test": "checking_a_set_sends_the_weight_typed_and_the_box_shows_checked_once_applied"
   },
   {
     "name": "the weight starts at the plan, not the last one logged",
     "file": "crates/core/src/view.rs",
-    "find": "let start = last.or(planned)",
-    "replace": "let start = planned.or(last)",
+    "find": "let shown = log.and_then(|l| l.weight).or(if working {",
+    "replace": "let shown = None.or(if working {",
     "test": "checking_a_set_sends_the_weight_typed_and_the_box_shows_checked_once_applied"
   },
   {
@@ -478,8 +478,8 @@
   {
     "name": "no encouragement after finishing",
     "file": "crates/core/src/rivalry.rs",
-    "find": "        if finished(me.id).is_some() {",
-    "replace": "        if finished(me.id).is_none() && false {",
+    "find": "    if finished_on(data, me.id, &day) {",
+    "replace": "    if false {",
     "test": "finishing_a_session_shows_finished_and_an_encouraging_message_that_names_who_was_beaten"
   },
   {
@@ -499,15 +499,15 @@
   {
     "name": "a message does not name its athlete",
     "file": "crates/core/src/rivalry.rs",
-    "find": "id: format!(\"own:{}:{key}\", me.id),",
-    "replace": "id: format!(\"own:{key}\"),",
+    "find": "            id: format!(\"own:{}:{day}\", me.id),",
+    "replace": "            id: format!(\"own:{day}\"),",
     "test": "equal_weights_get_no_message_and_two_athletes_on_one_phone_each_read_their_own"
   },
   {
     "name": "the set boxes stay on when offline",
     "file": "crates/core/src/api.rs",
-    "find": "for a in r.sets.iter_mut().chain(r.actions.iter_mut()) {",
-    "replace": "for a in r.actions.iter_mut() {",
+    "find": "                .map(|b| &mut b.action)\n                .chain(r.actions.iter_mut())",
+    "replace": "                .take(0)\n                .map(|b| &mut b.action)\n                .chain(r.actions.iter_mut())",
     "test": "a_held_lift_and_an_amap_set_are_checked_without_a_weight_where_there_are_no_sets"
   },
   {
@@ -544,5 +544,47 @@
     "find": "carried = log.and_then(|l| l.weight).or(carried);",
     "replace": "carried = None;",
     "test": "a_lift_with_no_plan_starts_each_set_at_the_weight_of_the_one_before"
+  },
+  {
+    "name": "checks from an earlier start show again",
+    "file": "crates/core/src/view.rs",
+    "find": "                && l.date == day\n",
+    "replace": "",
+    "test": "a_fresh_start_shows_empty_boxes_and_keeps_the_old_checks_as_history"
+  },
+  {
+    "name": "Today says the wrong week",
+    "file": "crates/core/src/view.rs",
+    "find": "                (\"week\", &(number % CYCLE_WEEKS + 1).to_string()),\n                (\"weeks\"",
+    "replace": "                (\"week\", &(number % CYCLE_WEEKS).to_string()),\n                (\"weeks\"",
+    "test": "today_says_which_cycle_and_week_the_athlete_is_on"
+  },
+  {
+    "name": "a fresh start keeps the old moves",
+    "file": "crates/core/src/data.rs",
+    "find": "            data.moves.retain(|m| m.athlete != athlete);",
+    "replace": "            let _ = athlete;",
+    "test": "an_athlete_starts_fresh_this_week_and_their_moves_are_cleared"
+  },
+  {
+    "name": "start fresh picks today, not Monday",
+    "file": "crates/core/src/api.rs",
+    "find": "                dates::format(dates::monday_on_or_before(today))",
+    "replace": "                dates::format(today)",
+    "test": "an_athlete_starts_fresh_this_week_and_their_moves_are_cleared"
+  },
+  {
+    "name": "stretches share one check",
+    "file": "crates/core/src/view.rs",
+    "find": "match row.rows.get_mut((k - 1) as usize).filter(|_| !hold) {",
+    "replace": "match row.rows.get_mut((k - 1) as usize).filter(|_| false) {",
+    "test": "each_hold_set_and_each_stretch_is_checked_off_on_its_own"
+  },
+  {
+    "name": "a finish on any day counts",
+    "file": "crates/core/src/rivalry.rs",
+    "find": "        .any(|f| f.athlete == athlete && f.date == day)",
+    "replace": "        .any(|f| f.athlete == athlete && !day.is_empty())",
+    "test": "a_rival_on_another_week_who_finished_today_still_counts"
   }
 ]

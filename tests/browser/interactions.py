@@ -181,12 +181,19 @@ def run(page, check, engine):
         "the working weight follows the new max: 315 at 75% is 236.25, which rounds to 235",
     )
 
+    # --- where the athlete is, and a fresh start ---
+    nav(page, "Today")
+    check(text(page, "#place p") == "Cycle One, week 1 of 4. Started Mon 30 Nov.", f"Today says the cycle and week {text(page, '#place p')!r}")
+    page.click("#place button:text-is('Change start date')")
+    page.wait_for_selector("#start-form", state="attached")
+    page.click("#start-form button:text-is('Cancel')")
+
     # --- checking things off, finishing, and the message that follows ---
     nav(page, "Today")
     page.fill("#session-c1-1-1-b1-s1-weight", "235")
     page.click("[data-row='session-c1-1-1-b1'] button.check:text-is('Set 1')")
     page.wait_for_selector("[data-row='session-c1-1-1-b1'] button.check[aria-pressed='true']", state="attached")
-    check("1 of 15 checked" in text(page, "#session-c1-1-1 > p"), f"checking a set updates the progress {text(page, '#session-c1-1-1 > p')!r}")
+    check("1 of 17 checked" in text(page, "#session-c1-1-1 > p"), f"checking a set updates the progress {text(page, '#session-c1-1-1 > p')!r}")
     check(page.input_value("#session-c1-1-1-b1-s1-weight") == "235", "the weight typed for a set stays after checking it")
     check(page.input_value("#session-c1-1-1-b1-s4-weight") == "235", "a working set starts at the plan: the new max 315 at 75% is 236.25, which rounds to 235")
     check(page.input_value("#session-c1-1-1-b1-s2-weight") == "", "a ramp-up set starts empty, for the athlete to choose")

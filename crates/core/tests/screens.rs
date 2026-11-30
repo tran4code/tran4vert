@@ -153,7 +153,7 @@ fn signed_in_with(today: &str, athlete: u64, change: impl FnOnce(&mut Value)) ->
 }
 
 fn key(block: u32, set: u32) -> String {
-    json!({"cycle": "c1", "week": 1, "dow": 1, "block": block, "set": set}).to_string()
+    json!({"cycle": "c1", "week": 1, "dow": 1, "block": block, "set": set, "date": "2026-12-01"}).to_string()
 }
 
 fn form(value: &str, fields: Value) -> String {
@@ -810,7 +810,7 @@ fn a_date_with_no_session_says_why_in_words() {
 #[test]
 fn a_moved_session_shows_on_the_new_date_and_says_so_and_the_old_date_says_where_it_went() {
     let mut p = Page::signed_in("2026-12-01", "athlete", 1);
-    let key = json!({"cycle": "c1", "week": 1, "dow": 1}).to_string();
+    let key = json!({"cycle": "c1", "week": 1, "dow": 1, "date": "2026-12-01"}).to_string();
     p.act("move.start", &key);
     assert!(p.has_panel("move"));
     p.act("move.save", &form(&key, json!({"to": "2026-12-03"})));
@@ -844,7 +844,7 @@ fn a_moved_session_shows_on_the_new_date_and_says_so_and_the_old_date_says_where
 #[test]
 fn the_coach_moves_one_session_for_all_three_and_an_athlete_cannot() {
     let mut p = Page::signed_in("2026-12-01", "coach", 1);
-    let key = json!({"cycle": "c1", "week": 1, "dow": 1}).to_string();
+    let key = json!({"cycle": "c1", "week": 1, "dow": 1, "date": "2026-12-01"}).to_string();
     p.act("move.start", &key);
     let actions: Vec<&str> = p.panel("move")["actions"]
         .as_array()
@@ -879,7 +879,7 @@ fn the_coach_moves_one_session_for_all_three_and_an_athlete_cannot() {
 #[test]
 fn a_move_to_a_bad_date_or_to_the_sessions_own_date_is_refused() {
     let mut p = Page::signed_in("2026-12-01", "athlete", 1);
-    let key = json!({"cycle": "c1", "week": 1, "dow": 1}).to_string();
+    let key = json!({"cycle": "c1", "week": 1, "dow": 1, "date": "2026-12-01"}).to_string();
     for to in ["2026-12-01", "2026-02-30", "", "soon"] {
         let e = p
             .try_act("move.save", &form(&key, json!({"to": to})))
@@ -1408,11 +1408,15 @@ fn a_lift_has_a_check_box_for_each_set_and_a_weight_that_starts_at_the_working_w
         (0..3).map(|n| value("session-c1-1-1-b2", n)).collect::<Vec<_>>(),
         vec!["", "", ""]
     );
-    assert_eq!(p.row("session-c1-1-1-b0")["actions"][0]["name"], "block.toggle");
+    // The circuit's items each have their own check.
+    assert_eq!(p.row("session-c1-1-1-b0-0")["actions"][0]["name"], "set.toggle");
+    assert_eq!(p.row("session-c1-1-1-b0-0")["actions"][0]["label"], "Done");
+    assert_eq!(p.row("session-c1-1-1-b0-2")["actions"][0]["pressed"], false);
+    assert_eq!(p.row("session-c1-1-1-b0")["progress"], "0 of 3 done");
     assert!(p.panel("session-c1-1-1")["text"]
         .as_str()
         .unwrap()
-        .ends_with("0 of 15 checked"));
+        .ends_with("0 of 17 checked"));
     // A coach's note alone has nothing to check.
     let q = Page::signed_in("2026-11-30", "athlete", 1);
     assert!(q.row("session-c1-1-0-b1").get("actions").is_none());
@@ -1444,7 +1448,7 @@ fn checking_a_set_sends_the_weight_typed_and_the_box_shows_checked_once_applied(
     assert_eq!(r["rpc"], "log_set");
     assert_eq!(
         r["args"],
-        json!({"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 2, "weight": 235, "done": true})
+        json!({"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 2, "weight": 235, "done": true, "date": "2026-12-01"})
     );
     let request = r.to_string();
     p.act("data.apply", &request);
@@ -1453,7 +1457,7 @@ fn checking_a_set_sends_the_weight_typed_and_the_box_shows_checked_once_applied(
     assert!(p.panel("session-c1-1-1")["text"]
         .as_str()
         .unwrap()
-        .ends_with("1 of 15 checked"));
+        .ends_with("1 of 17 checked"));
     // That set shows the weight logged for it, and the others are untouched.
     assert_eq!(p.row("session-c1-1-1-b1")["sets"][1]["field"]["value"], "235");
     assert_eq!(p.row("session-c1-1-1-b1")["sets"][0]["field"]["value"], "");
@@ -1493,7 +1497,7 @@ fn finishing_a_session_shows_finished_and_an_encouraging_message_that_names_who_
     let mut p = Page::signed_in("2026-12-01", "athlete", 1);
     p.act(
         "session.finish",
-        &json!({"cycle": "c1", "week": 1, "dow": 1}).to_string(),
+        &json!({"cycle": "c1", "week": 1, "dow": 1, "date": "2026-12-01"}).to_string(),
     );
     assert_eq!(p.requests()[0]["rpc"], "finish_session");
     assert_eq!(p.requests()[0]["args"]["done"], true);
@@ -1512,14 +1516,14 @@ fn finishing_a_session_shows_finished_and_an_encouraging_message_that_names_who_
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(id, "own:1:c1:1:1");
+    assert_eq!(id, "own:1:2026-12-01");
     p.act("msg.dismiss", &id);
     assert!(!p.has_panel("popup"));
-    assert_eq!(p.ui["seen"], json!(["own:1:c1:1:1"]).to_string());
+    assert_eq!(p.ui["seen"], json!(["own:1:2026-12-01"]).to_string());
     // Undoing the finish takes the marker away.
     p.act(
         "session.unfinish",
-        &json!({"cycle": "c1", "week": 1, "dow": 1}).to_string(),
+        &json!({"cycle": "c1", "week": 1, "dow": 1, "date": "2026-12-01"}).to_string(),
     );
     assert_eq!(p.requests()[0]["args"]["done"], false);
 }
@@ -1527,8 +1531,7 @@ fn finishing_a_session_shows_finished_and_an_encouraging_message_that_names_who_
 #[test]
 fn when_a_rival_finishes_first_the_other_athlete_gets_a_message_once() {
     let finish = |data: &mut Value| {
-        data["finishes"] =
-            json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "2026-12-01T09:00:00Z"}]);
+        data["finishes"] = json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "2026-12-01T09:00:00Z", "date": "2026-12-01"}]);
     };
     let mut p = signed_in_with("2026-12-01", 1, finish);
     // For athlete 1 and rival 2 on a Tuesday, the second wording is used.
@@ -1538,11 +1541,11 @@ fn when_a_rival_finishes_first_the_other_athlete_gets_a_message_once() {
     );
     // It comes first on the screen.
     assert_eq!(p.ui["panels"][0]["id"], "popup");
-    p.act("msg.dismiss", "first:1:2:c1:1:1");
+    p.act("msg.dismiss", "first:1:2:2026-12-01");
     assert!(!p.has_panel("popup"));
     // The phone remembers it across visits.
     let mut again = signed_in_with("2026-12-01", 1, finish);
-    again.act("seen.load", &json!(["first:1:2:c1:1:1"]).to_string());
+    again.act("seen.load", &json!(["first:1:2:2026-12-01"]).to_string());
     assert!(!again.has_panel("popup"));
     assert!(again.try_act("seen.load", "not json").is_ok());
     assert!(
@@ -1551,7 +1554,8 @@ fn when_a_rival_finishes_first_the_other_athlete_gets_a_message_once() {
     );
     // Athlete 2 sees no message about their own finish being late, and a finish on another day is not today's news.
     let other_day = |data: &mut Value| {
-        data["finishes"] = json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 0, "at": "x"}]);
+        data["finishes"] =
+            json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 0, "at": "x", "date": "2026-11-30"}]);
     };
     assert!(!signed_in_with("2026-12-01", 1, other_day).has_panel("popup"));
 }
@@ -1560,8 +1564,8 @@ fn when_a_rival_finishes_first_the_other_athlete_gets_a_message_once() {
 fn a_rival_with_more_weight_on_the_same_lift_gets_a_message_with_the_numbers() {
     let heavy = |data: &mut Value| {
         data["logs"] = json!([
-            {"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300},
-            {"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 285}
+            {"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300, "date": "2026-12-01"},
+            {"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 285, "date": "2026-12-01"}
         ]);
     };
     // Athlete 1 logged 285, rival 2 logged 300 on the Tuesday squat (athlete 1 and 2, Tuesday: wording 2).
@@ -1575,8 +1579,7 @@ fn a_rival_with_more_weight_on_the_same_lift_gets_a_message_with_the_numbers() {
     assert!(!lead.has_panel("popup"), "the one in front is not nudged");
     // Wording 3 shows the athlete's own number, or that there is none yet.
     let ahead = |data: &mut Value| {
-        data["logs"] =
-            json!([{"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 305}]);
+        data["logs"] = json!([{"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 305, "date": "2026-12-01"}]);
     };
     let pat = signed_in_with("2026-12-01", 3, ahead);
     assert_eq!(
@@ -1585,8 +1588,8 @@ fn a_rival_with_more_weight_on_the_same_lift_gets_a_message_with_the_numbers() {
     );
     let with_mine = |data: &mut Value| {
         data["logs"] = json!([
-            {"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 305},
-            {"athlete": 3, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 290}
+            {"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 305, "date": "2026-12-01"},
+            {"athlete": 3, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 290, "date": "2026-12-01"}
         ]);
     };
     assert_eq!(
@@ -1598,16 +1601,16 @@ fn a_rival_with_more_weight_on_the_same_lift_gets_a_message_with_the_numbers() {
 #[test]
 fn a_finish_message_comes_before_a_weight_message() {
     let both = |data: &mut Value| {
-        data["finishes"] = json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "x"}]);
-        data["logs"] =
-            json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300}]);
+        data["finishes"] =
+            json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "x", "date": "2026-12-01"}]);
+        data["logs"] = json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300, "date": "2026-12-01"}]);
     };
     let mut p = signed_in_with("2026-12-01", 1, both);
     assert!(p.panel("popup")["text"]
         .as_str()
         .unwrap()
         .starts_with("Jo is done"));
-    p.act("msg.dismiss", "first:1:2:c1:1:1");
+    p.act("msg.dismiss", "first:1:2:2026-12-01");
     assert!(p.panel("popup")["text"]
         .as_str()
         .unwrap()
@@ -1618,8 +1621,8 @@ fn a_finish_message_comes_before_a_weight_message() {
 fn equal_weights_get_no_message_and_two_athletes_on_one_phone_each_read_their_own() {
     let equal = |data: &mut Value| {
         data["logs"] = json!([
-            {"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300},
-            {"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300}
+            {"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300, "date": "2026-12-01"},
+            {"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 300, "date": "2026-12-01"}
         ]);
     };
     assert!(
@@ -1632,7 +1635,7 @@ fn equal_weights_get_no_message_and_two_athletes_on_one_phone_each_read_their_ow
         c.act("athlete.pick", &athlete.to_string());
         c.act(
             "session.finish",
-            &json!({"cycle": "c1", "week": 1, "dow": 1}).to_string(),
+            &json!({"cycle": "c1", "week": 1, "dow": 1, "date": "2026-12-01"}).to_string(),
         );
         let request = c.requests()[0].to_string();
         c.act("data.apply", &request);
@@ -1730,9 +1733,11 @@ fn a_lift_shows_its_warm_up_and_working_sets_as_it_fills_and_is_complete_when_al
     };
     assert_eq!(finish(&p), "Finish session");
     // Check everything else on Tuesday: the circuit, the rest of the squat sets, the press, the kettle and the pillar raise.
-    p.act("block.toggle", &form(&key(0, 0), json!({})));
-    let request = p.requests()[0].to_string();
-    p.act("data.apply", &request);
+    for item in 1..=3 {
+        p.act("set.toggle", &form(&key(0, item), json!({})));
+        let request = p.requests()[0].to_string();
+        p.act("data.apply", &request);
+    }
     let mut left = Vec::new();
     for (block, sets) in [(1u32, 5u32), (2, 3), (3, 3), (4, 3)] {
         for set in 1..=sets {
@@ -1752,7 +1757,7 @@ fn a_lift_shows_its_warm_up_and_working_sets_as_it_fills_and_is_complete_when_al
     assert!(p.panel(TUE_LIFT)["text"]
         .as_str()
         .unwrap()
-        .ends_with("14 of 15 checked"));
+        .ends_with("16 of 17 checked"));
     assert_eq!(finish(&p), "Finish session");
     p.act(
         "set.toggle",
@@ -1763,7 +1768,7 @@ fn a_lift_shows_its_warm_up_and_working_sets_as_it_fills_and_is_complete_when_al
     assert!(p.panel(TUE_LIFT)["text"]
         .as_str()
         .unwrap()
-        .ends_with("15 of 15 checked"));
+        .ends_with("17 of 17 checked"));
     assert_eq!(finish(&p), "Everything is checked. Finish session");
 }
 
@@ -1783,4 +1788,147 @@ fn a_lift_with_no_plan_starts_each_set_at_the_weight_of_the_one_before() {
         })
         .collect();
     assert_eq!(shown, vec!["60", "60", "60"]);
+}
+
+// ---- the athlete's own start date, where they are, and per-item checks ----
+
+#[test]
+fn today_says_which_cycle_and_week_the_athlete_is_on() {
+    // Started Monday 2026-11-30.
+    let p = Page::signed_in("2026-12-01", "athlete", 1);
+    assert_eq!(
+        p.panel("place")["text"],
+        "Cycle One, week 1 of 4. Started Mon 30 Nov."
+    );
+    // Right after the popup (none here), so it is the first thing on Today.
+    assert_eq!(p.ui["panels"][0]["id"], "place");
+    let later = Page::signed_in("2026-12-08", "athlete", 1);
+    assert_eq!(
+        later.panel("place")["text"],
+        "Cycle One, week 2 of 4. Started Mon 30 Nov."
+    );
+    let next = Page::signed_in("2026-12-29", "athlete", 1);
+    assert_eq!(
+        next.panel("place")["text"],
+        "Cycle Two, week 1 of 4. Started Mon 30 Nov."
+    );
+    let before = Page::signed_in("2026-11-25", "athlete", 1);
+    assert_eq!(
+        before.panel("place")["text"],
+        "Your cycle 1 week 1 starts on Monday 30 Nov 2026."
+    );
+}
+
+#[test]
+fn an_athlete_starts_fresh_this_week_and_their_moves_are_cleared() {
+    let mut p = signed_in_with("2026-12-10", 1, |data| {
+        data["moves"] = json!([{"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "to": "2026-12-03"}]);
+    });
+    p.act("start.edit", "");
+    assert!(p.has_panel("start-form"));
+    // Thursday 2026-12-10: this week's Monday is 2026-12-07.
+    assert_eq!(p.panel("start-form")["fields"][0]["value"], "2026-12-07");
+    p.act("start.this_week", &form("", json!({"start": "2026-12-07"})));
+    assert_eq!(p.requests()[0]["rpc"], "set_start_date");
+    assert_eq!(
+        p.requests()[0]["args"],
+        json!({"athlete": 1, "start": "2026-12-07"})
+    );
+    assert!(!p.has_panel("start-form"));
+    let request = p.requests()[0].to_string();
+    p.act("data.apply", &request);
+    assert_eq!(
+        p.panel("place")["text"],
+        "Cycle One, week 1 of 4. Started Mon 7 Dec."
+    );
+    // Thursday of a fresh week one is the jump session, and the old move is gone.
+    assert!(p.has_panel("session-c1-1-3"));
+    p.act("screen.show", "week");
+    assert!(p.ui["panels"].to_string().find("Moved").is_none());
+}
+
+#[test]
+fn a_start_date_that_is_not_a_monday_is_refused_and_an_athlete_cannot_set_anothers() {
+    let mut p = Page::signed_in("2026-12-01", "athlete", 1);
+    p.act("start.edit", "");
+    let e = p
+        .try_act("start.mine", &form("", json!({"start": "2026-12-02"})))
+        .unwrap_err();
+    assert_eq!(e, "The start date must be a Monday.");
+    p.act("start.mine", &form("", json!({"start": "2026-12-14"})));
+    assert_eq!(
+        p.requests()[0]["args"],
+        json!({"athlete": 1, "start": "2026-12-14"})
+    );
+    p.act("start.edit", "");
+    p.act("start.cancel", "");
+    assert!(!p.has_panel("start-form"));
+    // Signed in as Jo, the start date set is Jo's own.
+    let mut jo = signed_in_with("2026-12-01", 2, |data| {
+        data["me"] = json!(2);
+    });
+    jo.act("start.this_week", &form("", json!({})));
+    assert_eq!(jo.requests()[0]["args"]["athlete"], 2);
+}
+
+#[test]
+fn a_fresh_start_shows_empty_boxes_and_keeps_the_old_checks_as_history() {
+    // Sam checked set 1 of the Tuesday squat on 2026-11-24 under an earlier start.
+    let p = signed_in_with("2026-12-01", 1, |data| {
+        data["logs"] = json!([{"athlete": 1, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 1, "weight": 200, "date": "2026-11-24"}]);
+    });
+    assert_eq!(p.row("session-c1-1-1-b1")["sets"][0]["action"]["pressed"], false);
+    assert_eq!(p.row("session-c1-1-1-b1")["sets"][0]["field"]["value"], "");
+}
+
+#[test]
+fn each_hold_set_and_each_stretch_is_checked_off_on_its_own() {
+    // Saturday: the wall hold, a library hold of 3 sets, gets a box per set and no weight.
+    let mut p = Page::signed_in("2026-12-05", "athlete", 1);
+    let hold = p.row("session-c1-1-5-b0");
+    assert_eq!(hold["sets"].as_array().unwrap().len(), 3);
+    assert_eq!(hold["sets"][2]["action"]["label"], "Set 3");
+    assert!(hold["sets"][0].get("field").is_none());
+    assert_eq!(hold["progress"], "0 of 3 done");
+    let set =
+        json!({"cycle": "c1", "week": 1, "dow": 5, "block": 0, "set": 2, "date": "2026-12-05"}).to_string();
+    p.act("set.toggle", &form(&set, json!({})));
+    assert_eq!(p.requests()[0]["args"]["set"], 2);
+    assert_eq!(p.requests()[0]["args"]["weight"], Value::Null);
+    let request = p.requests()[0].to_string();
+    p.act("data.apply", &request);
+    assert_eq!(p.row("session-c1-1-5-b0")["progress"], "1 of 3 done");
+    // Tuesday's wind-down stretches in week two: each item has its own Done.
+    let mut q = Page::signed_in("2026-12-08", "athlete", 1);
+    let stretch = q.row("session-c1-2-1-b2-1");
+    assert_eq!(stretch["label"], "Hamstring stretch");
+    assert_eq!(stretch["actions"][0]["label"], "Done");
+    for item in 1..=2 {
+        let k = json!({"cycle": "c1", "week": 2, "dow": 1, "block": 2, "set": item, "date": "2026-12-08"})
+            .to_string();
+        q.act("set.toggle", &form(&k, json!({})));
+        let request = q.requests()[0].to_string();
+        q.act("data.apply", &request);
+    }
+    assert_eq!(q.row("session-c1-2-1-b2")["marker"], "Complete");
+}
+
+#[test]
+fn a_rival_on_another_week_who_finished_today_still_counts() {
+    // Jo started a week earlier, so on 2026-12-01 Jo is on week 2 Tuesday; Sam is on week 1 Tuesday.
+    let p = signed_in_with("2026-12-01", 1, |data| {
+        data["athletes"][1]["start"] = json!("2026-11-23");
+        data["finishes"] =
+            json!([{"athlete": 2, "cycle": "c1", "week": 2, "dow": 1, "at": "x", "date": "2026-12-01"}]);
+    });
+    assert_eq!(
+        p.panel("popup")["text"],
+        "Jo is done and probably stretching. You are still on the clock."
+    );
+    // A finish on another day is not today's news.
+    let q = signed_in_with("2026-12-01", 1, |data| {
+        data["finishes"] =
+            json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "at": "x", "date": "2026-11-24"}]);
+    });
+    assert!(!q.has_panel("popup"));
 }
