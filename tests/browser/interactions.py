@@ -188,6 +188,20 @@ def run(page, check, engine):
     page.wait_for_selector("#start-form", state="attached")
     page.click("#start-form button:text-is('Cancel')")
 
+    # --- a circuit opened to check its items stays open between taps ---
+    nav(page, "Today")
+    page.click("[data-row='session-c1-1-1-b0'] > details > summary")
+    page.click("[data-row='session-c1-1-1-b0-0'] button.check")
+    page.wait_for_selector("[data-row='session-c1-1-1-b0-0'] button.check[aria-pressed='true']", state="attached")
+    check(page.is_visible("[data-row='session-c1-1-1-b0-1'] button.check"), "after one Done the circuit is still open for the next")
+    page.click("[data-row='session-c1-1-1-b0-1'] button.check")
+    page.wait_for_selector("[data-row='session-c1-1-1-b0-1'] button.check[aria-pressed='true']", state="attached")
+    check(page.is_visible("[data-row='session-c1-1-1-b0-2'] button.check"), "and after two")
+    check(text(page, "[data-row='session-c1-1-1-b0'] .progress") == "2 of 3 done", "the circuit counts its items")
+    page.click("[data-row='session-c1-1-1-b0-0'] button.check")
+    page.click("[data-row='session-c1-1-1-b0-1'] button.check")
+    page.wait_for_selector("[data-row='session-c1-1-1-b0-1'] button.check[aria-pressed='false']", state="attached")
+
     # --- checking things off, finishing, and the message that follows ---
     nav(page, "Today")
     page.fill("#session-c1-1-1-b1-s1-weight", "235")

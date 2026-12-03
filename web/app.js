@@ -395,7 +395,13 @@ function draw(ui) {
     who.append(me);
   }
   el("banner").textContent = ui.header.offline || (live ? "" : labels.page_demo);
+  // A circuit the athlete opened stays open when the screen is drawn again (after a Done, say).
+  const opened = [...document.querySelectorAll("#panels li[data-row] > details[open]")].map((d) => d.parentElement.dataset.row);
   el("panels").replaceChildren(...ui.panels.map(panel));
+  opened.forEach((id) => {
+    const again = document.querySelector('#panels li[data-row="' + id + '"] > details');
+    if (again) again.open = true;
+  });
   const nav = el("nav");
   nav.setAttribute("aria-label", labels.page_nav);
   nav.replaceChildren(

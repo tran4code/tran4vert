@@ -6,4 +6,4 @@ Compare at least one result with a case worked out by hand. **Severity** is *blo
 
 | # | Request, in the person's words | Expected | What happened | Severity | Cost | Disposition |
 | --- | --- | --- | --- | --- | --- | --- |
-| T1 | | | | | | |
+| T1 | "when you click done it closes a tab. So if I'm trying to click done on multiple in a row I have to open the tab over and over" (an athlete, via the person, 2026-12-03) | A circuit opened to check its items stays open while each Done is tapped | Each tap redrew the screen and every circuit closed again | wrong | small | done: the page keeps a circuit the athlete opened open when it redraws; browser check `after one Done the circuit is still open for the next`, seen failing without the fix |
