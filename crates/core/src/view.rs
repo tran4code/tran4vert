@@ -17,7 +17,8 @@ use crate::schedule::{self, CYCLE_WEEKS};
 use crate::ui::{Action, Choice, Field, Header, NavItem, Panel, Row, SetBox};
 
 /// Action names that change shared data; they are off while the phone is offline.
-pub const CHANGES: [&str; 20] = [
+pub const CHANGES: [&str; 21] = [
+    "athlete.add",
     "start.mine",
     "start.this_week",
     "set.toggle",
@@ -794,14 +795,11 @@ fn held_sets(ctx: &Ctx, block: &Block) -> bool {
         .is_some_and(|item| item.kind == "hold")
 }
 
-/// Where the athlete is in the program today, and a way to start again.
-fn place(ctx: &Ctx) -> Vec<Panel> {
+/// Where an athlete who started on `start` is in the program today, in words.
+fn place_text(ctx: &Ctx, start: i64) -> String {
     let s = ctx.s;
-    let Some(start) = dates::parse(&ctx.athlete.start) else {
-        return Vec::new();
-    };
     let number = schedule::week_number(start, ctx.today);
-    let text = if number < 0 {
+    if number < 0 {
         s.f("place_before", &[("date", &long_date(s, start))])
     } else {
         let cycle = (number / CYCLE_WEEKS) as usize;
@@ -821,7 +819,16 @@ fn place(ctx: &Ctx) -> Vec<Panel> {
                 ("date", &short_date(s, start)),
             ],
         )
+    }
+}
+
+/// Where the athlete is in the program today, and a way to start again.
+fn place(ctx: &Ctx) -> Vec<Panel> {
+    let s = ctx.s;
+    let Some(start) = dates::parse(&ctx.athlete.start) else {
+        return Vec::new();
     };
+    let text = place_text(ctx, start);
     let mut p = Panel::new("place", "text").text(&text);
     if !ctx.st.editing_start {
         p.actions = vec![Action::new("start.edit", "", &s.t("place_change"))];
@@ -1234,9 +1241,162 @@ pub fn cycles(ctx: &Ctx) -> (String, Vec<Panel>) {
 
 // ---- the coach ----
 
+/// The coach's dashboard: where each athlete is, how consistent they have been,
+/// week by week, and their numbers on each lift. Each bar says its number in words.
+fn team(ctx: &Ctx) -> Vec<Panel> {
+    use crate::team::{heaviest, tally, CHART_WEEKS, SPAN_WEEKS};
+    let s = ctx.s;
+    let today = ctx.today;
+    let monday = dates::monday_on_or_before(today);
+    let from = monday - 7 * (SPAN_WEEKS - 1);
+    let day = dates::format(today);
+    let weeks = SPAN_WEEKS.to_string();
+    let mut panels = Vec::new();
+
+    let mut place = Panel::new("team-where", "list").heading(&s.t("team_where_heading"));
+    for a in &ctx.data.athletes {
+        let mut row = Row::new(&format!("where-{}", a.id), &a.name);
+        row.detail = dates::parse(&a.start)
+            .map(|st| place_text(ctx, st))
+            .unwrap_or_default();
+        if ctx
+            .data
+            .finishes
+            .iter()
+            .any(|f| f.athlete == a.id && f.date == day)
+        {
+            row.marker = s.t("team_finished_today");
+        }
+        place.rows.push(row);
+    }
+    panels.push(place);
+
+    let mut bars = Panel::new("team-consistency", "bars")
+        .heading(&s.f("team_consistency_heading", &[("weeks", &weeks)]))
+        .text(&s.f("team_consistency_text", &[("date", &short_date(s, from))]));
+    for a in &ctx.data.athletes {
+        let t = tally(ctx.data, a.id, from, today);
+        let mut row = Row::new(&format!("consistency-{}", a.id), &a.name);
+        match t.percent() {
+            Some(pct) => {
+                row.detail = s.f(
+                    "team_tally",
+                    &[
+                        ("done", &t.done.to_string()),
+                        ("due", &t.due.to_string()),
+                        ("pct", &pct.to_string()),
+                    ],
+                );
+                row.fill = Some(pct);
+            }
+            None => {
+                row.detail = s.t("team_none_due");
+                row.fill = Some(0);
+            }
+        }
+        bars.rows.push(row);
+    }
+    panels.push(bars);
+
+    for a in &ctx.data.athletes {
+        let mut chart = Panel::new(&format!("team-weeks-{}", a.id), "weeks")
+            .heading(&s.f("team_weeks_heading", &[("name", &a.name)]));
+        for back in (0..CHART_WEEKS).rev() {
+            let start = monday - 7 * back;
+            let end = (start + 6).min(today);
+            let t = tally(ctx.data, a.id, start, end);
+            let (_, month, mday) = dates::civil(start);
+            let label = s.f(
+                "fmt_day_month",
+                &[
+                    ("day", &mday.to_string()),
+                    ("month", &s.t(&format!("month_{month}"))),
+                ],
+            );
+            let mut row = Row::new(&format!("week-{}-{}", a.id, dates::format(start)), &label);
+            row.detail = match t.percent() {
+                Some(_) => s.f(
+                    "team_week_tally",
+                    &[("done", &t.done.to_string()), ("due", &t.due.to_string())],
+                ),
+                None => s.t("team_week_none"),
+            };
+            row.fill = Some(t.percent().unwrap_or(0));
+            chart.rows.push(row);
+        }
+        panels.push(chart);
+    }
+
+    for lift in ctx.data.program.max_lifts() {
+        let numbers: Vec<(&AthleteRec, Option<u32>, Option<u32>)> = ctx
+            .data
+            .athletes
+            .iter()
+            .map(|a| {
+                let max = maxes::current_max(ctx.data, a.id, lift, today).map(|m| m.weight);
+                (a, max, heaviest(ctx.data, a.id, lift, from, today))
+            })
+            .collect();
+        let top = numbers
+            .iter()
+            .filter_map(|(_, m, w)| (*m).max(*w))
+            .max()
+            .unwrap_or(0);
+        if top == 0 {
+            continue;
+        }
+        let mut p = Panel::new(&format!("team-lift-{lift}"), "bars")
+            .heading(&ctx.data.program.lift_name(lift))
+            .text(&s.f("team_lift_text", &[("weeks", &weeks)]));
+        for (a, max, logged) in numbers {
+            let mut row = Row::new(&format!("lift-{lift}-{}", a.id), &a.name);
+            row.detail = match (max, logged) {
+                (Some(m), Some(w)) => s.f(
+                    "team_max_logged",
+                    &[("max", &m.to_string()), ("w", &w.to_string())],
+                ),
+                (Some(m), None) => s.f("team_max", &[("max", &m.to_string())]),
+                (None, Some(w)) => s.f("team_logged_only", &[("w", &w.to_string())]),
+                (None, None) => s.t("team_no_max"),
+            };
+            let shown = max.max(logged).unwrap_or(0);
+            row.fill = Some(shown * 100 / top);
+            if let Some(c) = ctx.data.program.lifts.get(lift).and_then(|l| l.category.clone()) {
+                row.category = c;
+            }
+            p.rows.push(row);
+        }
+        panels.push(p);
+    }
+    panels
+}
+
+fn add_athlete_form(ctx: &Ctx) -> Panel {
+    let s = ctx.s;
+    let mut p = Panel::new("add-athlete", "form")
+        .heading(&s.t("add_heading"))
+        .text(&s.t("add_text"));
+    let monday = dates::format(dates::monday_on_or_before(ctx.today));
+    let mut goals = vec![choice("", &s.t("goal_not_set"))];
+    goals.extend(
+        GOALS
+            .iter()
+            .map(|g| choice(&g.to_string(), &s.f("goal_option", &[("n", &g.to_string())]))),
+    );
+    p.fields = vec![
+        Field::new("name", &s.t("add_name"), "text", "").with_max(crate::data::MAX_NAME as u32),
+        Field::new("start", &s.t("add_start"), "date", &monday),
+        Field::new("goal", &s.t("add_goal"), "select", "").with_choices(goals),
+    ];
+    p.actions = vec![Action::new("athlete.add", "", &s.t("add_save"))];
+    p
+}
+
 pub fn coach(ctx: &Ctx) -> (String, Vec<Panel>) {
     let s = ctx.s;
-    let mut panels = Vec::new();
+    let mut panels = team(ctx);
+    panels.push(Panel::new("coach-tools", "text").heading(&s.t("tools_heading")));
+    panels.push(add_athlete_form(ctx));
     let all: usize = ctx.data.program.cycles.iter().map(|c| c.weeks.len()).sum();
     let loaded: usize = ctx
         .data

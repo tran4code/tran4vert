@@ -50,6 +50,9 @@ One row per assumption, surprise or open item. **Kind** is *divergence* (what wa
 | R2.33 | worklist | The live database takes the dated calls. | The page now sends a date with each check and finish, and the old functions do not take one: checks fail until `supabase/schema.sql` is run again. | Run it right after this publish. | | person |
 | R2.34 | finding | A library hold's boxes match its prescription. | A day can override a hold's dose in words ("2 sets of 20 seconds") while the library item says 3 sets; the boxes follow the library item. | Left as is; the person says if the program file should carry the set count on the day. | | open |
 | R2.35 | divergence | A circuit or a hold is checked off once. | The person asked to check off each isometric set and each stretch. | A library hold has a box per set (no weight); each item of a circuit or check-in has its own Done; the block shows "2 of 3 done" and "Complete". | `screens.rs` | done |
+| R2.36 | divergence | Athletes are added in the SQL editor. | The person asked to add them in the app. | "Add an athlete" on the Coach screen (first name, a Monday, a goal), behind the coach passcode. Renaming and removing are still SQL. | `screens.rs`, `schema.sql` | done |
+| R2.37 | divergence | The Coach screen holds the coach's tools. | The person asked for a dashboard on the phone: consistency, weights, cycles. | The Coach screen now opens with: where each athlete is (cycle, week, finished today); sessions finished against sessions due over the last 4 weeks, as a bar each; six weeks side by side per athlete; and per lift, each athlete's current max and heaviest logged set as bars scaled to the top one. Every bar says its number in words. The tools follow under "Coach tools". "Due" counts the schedule with moves, from each athlete's own start. | `team.rs`, `screens.rs` | done |
+| R2.38 | worklist | The live database has `add_athlete`. | Not until the person runs `supabase/schema.sql` again. Until then "Add athlete" shows an error; the dashboard works. | | | person |
 
 ## Strings written by the agent
 
@@ -325,3 +328,26 @@ Each reader-visible string the agent wrote, with its key, for the person to read
 | `start_this_week` | Start fresh this week |
 | `start_save` | Save start date |
 | `err_start_mine` | The start date must be a Monday. |
+| `team_where_heading` | Where everyone is |
+| `team_finished_today` | Finished today |
+| `team_consistency_heading` | Sessions finished, last {weeks} weeks |
+| `team_consistency_text` | Sessions due since {date}, and how many each athlete finished. |
+| `team_tally` | {done} of {due} · {pct}% |
+| `team_none_due` | Nothing due yet |
+| `team_weeks_heading` | {name}, week by week |
+| `team_week_tally` | {done} of {due} |
+| `team_week_none` | None |
+| `team_lift_text` | Current max, and the heaviest set logged in the last {weeks} weeks. |
+| `team_max` | {max} lb max |
+| `team_max_logged` | {max} lb max · {w} lb logged |
+| `team_logged_only` | {w} lb logged |
+| `team_no_max` | No max yet |
+| `tools_heading` | Coach tools |
+| `add_heading` | Add an athlete |
+| `add_text` | Their first name shows on the first screen. They sign in by tapping the goal you pick here. |
+| `add_name` | First name |
+| `add_start` | Start (a Monday) |
+| `add_goal` | Vertical goal |
+| `add_save` | Add athlete |
+| `err_add_athlete` | Check the name, that the start is a Monday, and the goal. |
+| `fmt_day_month` | {day} {month} |

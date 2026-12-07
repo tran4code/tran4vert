@@ -19,6 +19,7 @@ pub mod page;
 pub mod program;
 pub mod rivalry;
 pub mod schedule;
+pub mod team;
 #[cfg(test)]
 mod testing;
 pub mod ui;

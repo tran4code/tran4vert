@@ -271,6 +271,21 @@ def run(page, check, engine):
     check(page.query_selector("#recorder") is not None, "the coach sees the recorder on a lift")
     # a picture: chosen on the Coach screen, shown on the tile
     nav(page, "Coach")
+    # the dashboard: first on the Coach screen, a bar per athlete that says its number in words
+    check(page.query_selector("#panels > section:first-child").get_attribute("id") == "team-where", "the dashboard comes first on the Coach screen")
+    bars = page.query_selector_all("#team-consistency li")
+    check(len(bars) == 3, f"a consistency bar for each athlete ({len(bars)})")
+    check(all(b.query_selector(".bar-value").text_content() for b in bars), "each bar says its number in words")
+    widths = page.evaluate(
+        """() => [...document.querySelectorAll('#team-lift-anvil_squat .fill')].map(f => f.getBoundingClientRect().width)"""
+    )
+    check(len(widths) == 3 and widths[0] > widths[1] >= 0, f"the strongest anvil squat has the longest bar {widths}")
+    # adding an athlete
+    page.fill("#add-athlete-name", "Lee")
+    page.select_option("#add-athlete-goal", "46")
+    page.click("#add-athlete button:text-is('Add athlete')")
+    page.wait_for_selector("[data-row='where-4']", state="attached")
+    check(text(page, "[data-row='where-4'] strong") == "Lee", "an added athlete appears on the dashboard")
     page.select_option("#avatar-athlete", "2")
     pixel = tiny_png()
     page.set_input_files("#avatar-file", {"name": "a.png", "mimeType": "image/png", "buffer": pixel})

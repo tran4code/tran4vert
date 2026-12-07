@@ -822,6 +822,23 @@ fn step(mut st: State, name: &str, value: &str) -> Out {
             }
             requests.push(Request::new("set_avatar", json!({"athlete": athlete})));
         }
+        "athlete.add" => {
+            let data = need_data(&st)?;
+            if !data.is_coach() {
+                return Err(s.t("err_not_coach"));
+            }
+            let form = Form::parse(value)?;
+            let goal = number(&form.field("goal"), "err_add_athlete", &s)?;
+            let request = checked(
+                data,
+                Request::new(
+                    "add_athlete",
+                    json!({"name": form.field("name"), "start": form.field("start"), "goal": goal}),
+                ),
+            )
+            .map_err(|_| s.t("err_add_athlete"))?;
+            requests.push(request);
+        }
         "goals.set" => {
             let data = need_data(&st)?;
             if !data.is_coach() {

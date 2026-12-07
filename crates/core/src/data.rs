@@ -15,6 +15,8 @@ use crate::program::Program;
 
 /// The heaviest weight the app accepts, in lb.
 pub const MAX_WEIGHT: u32 = 1500;
+/// The longest athlete name, in characters. The database holds the same limit.
+pub const MAX_NAME: usize = 40;
 /// The most sets a block can have checked off.
 pub const MAX_SETS: u32 = 20;
 /// The longest voice note, in seconds. The page's recorder stops here.
@@ -299,6 +301,29 @@ pub fn apply(data: &mut Data, request: &Request) -> Result<(), String> {
             rec.start = start;
             // A fresh start: sessions moved under the old start would land on the wrong days.
             data.moves.retain(|m| m.athlete != athlete);
+        }
+        "add_athlete" => {
+            let name = text(a, "name")?.trim().to_string();
+            let start = text(a, "start")?.to_string();
+            let goal = u32::try_from(number(a, "goal")?).map_err(|_| "The goal is too large.".to_string())?;
+            if name.is_empty() || name.chars().count() > MAX_NAME {
+                return Err("A name is one to forty characters.".into());
+            }
+            let day = dates::parse(&start).ok_or_else(|| format!("\"{start}\" is not a date."))?;
+            if !crate::schedule::is_start_ok(day) {
+                return Err(format!("\"{start}\" is not a Monday."));
+            }
+            if !GOALS.contains(&goal) {
+                return Err(format!("{goal} is not one of the choices."));
+            }
+            let id = next_id(data.athletes.iter().map(|x| x.id));
+            data.athletes.push(AthleteRec {
+                id,
+                name,
+                start,
+                goal: Some(goal),
+                avatar: false,
+            });
         }
         "set_goal" => {
             let athlete = number(a, "athlete")?;

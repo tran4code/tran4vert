@@ -415,6 +415,16 @@ begin
   end if;
 end $$;
 
+create or replace function public.add_athlete(p_code text, p_name text, p_start text, p_goal int)
+returns int language plpgsql security definer set search_path = public, extensions as $$
+declare new_id int;
+begin
+  perform private.need_coach(p_code);
+  insert into public.athletes (name, start, goal) values (btrim(p_name), private.as_date(p_start), p_goal)
+  returning id into new_id;
+  return new_id;
+end $$;
+
 create or replace function public.set_goal(p_code text, p_athlete int, p_goal int)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
@@ -450,7 +460,7 @@ end $$;
 revoke all on schema private from public, anon, authenticated;
 revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function
-  public.get_names(), public.get_avatar(int),
+  public.get_names(), public.get_avatar(int), public.add_athlete(text, text, text, int),
   public.log_set(text, int, text, int, int, int, int, int, boolean, text), public.finish_session(text, int, text, int, int, boolean, text), public.set_avatar(text, int, text, text), public.set_goal(text, int, int),
   public.get_state(text), public.get_note_audio(text, bigint),
   public.add_max(text, int, text, int, text), public.delete_max(text, bigint),

@@ -229,6 +229,31 @@ function chipsNode(chips) {
   return box;
 }
 
+// A bar for each row: its label, a bar as full as the core says, and the number in words.
+function chartNode(p) {
+  const list = make("ul");
+  list.className = "chart " + p.kind;
+  (p.rows || []).forEach((r) => {
+    const li = make("li");
+    li.dataset.row = r.id;
+    if (r.category) li.dataset.category = r.category;
+    const label = make("span", r.label);
+    label.className = "bar-label";
+    const track = make("span");
+    track.className = "track";
+    track.setAttribute("aria-hidden", "true");
+    const fill = make("span");
+    fill.className = "fill";
+    fill.style.setProperty("--fill", String(r.fill));
+    track.append(fill);
+    const value = make("span", r.detail);
+    value.className = "bar-value";
+    li.append(label, track, value);
+    list.append(li);
+  });
+  return list;
+}
+
 function legendNode(p) {
   return chipsNode(p.rows.map((r) => ({ value: r.category, label: r.label })));
 }
@@ -344,6 +369,10 @@ function panel(p) {
   }
   if (p.kind === "avatar") {
     box.append(avatarPanelNode(p, box));
+    return box;
+  }
+  if (p.kind === "bars" || p.kind === "weeks") {
+    box.append(chartNode(p));
     return box;
   }
   if (p.kind === "legend") {

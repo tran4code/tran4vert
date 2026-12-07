@@ -145,6 +145,12 @@ class Database:
                 rows.append({"athlete": body["p_athlete"], "cycle": body["p_cycle"], "week": body["p_week"],
                              "dow": body["p_dow"], "at": "2026-12-01T09:00:00.000Z", "date": body["p_date"]})
             return 200, None
+        if name == "add_athlete":
+            if role != "coach":
+                return 400, {"message": "coach_only"}
+            new_id = max(a["id"] for a in self.state["athletes"]) + 1
+            self.state["athletes"].append({"id": new_id, "name": body["p_name"], "start": body["p_start"]})
+            return 200, new_id
         if name == "set_start_date":
             if role == "athlete" and body["p_athlete"] != me:
                 return 400, {"message": "not_yours"}

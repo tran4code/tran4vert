@@ -106,6 +106,9 @@ pub struct Row {
     /// The categories a day holds, as (key, label) pairs, for the week screen.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub chips: Vec<Choice>,
+    /// For a bar in a chart: how full it is, from 0 to 100. The row's detail says the number in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fill: Option<u32>,
     /// The athlete whose picture goes with this row, when there is one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub avatar: Option<u64>,

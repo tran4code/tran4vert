@@ -586,5 +586,47 @@
     "find": "        .any(|f| f.athlete == athlete && f.date == day)",
     "replace": "        .any(|f| f.athlete == athlete && !day.is_empty())",
     "test": "a_rival_on_another_week_who_finished_today_still_counts"
+  },
+  {
+    "name": "a percentage can pass a hundred",
+    "file": "crates/core/src/team.rs",
+    "find": "let pct = (self.done * 100 / self.due).min(100);",
+    "replace": "let pct = self.done * 100 / self.due;",
+    "test": "a_percentage_is_cut_down_and_never_over_a_hundred"
+  },
+  {
+    "name": "finishes outside the span count",
+    "file": "crates/core/src/team.rs",
+    "find": "        .filter(|f| dates::parse(&f.date).is_some_and(|d| d >= from && d <= to))",
+    "replace": "        .filter(|f| dates::parse(&f.date).is_some())",
+    "test": "sessions_due_count_the_schedule_and_finishes_count_the_dates_in_the_span"
+  },
+  {
+    "name": "the dashboard looks back five weeks",
+    "file": "crates/core/src/view.rs",
+    "find": "    let from = monday - 7 * (SPAN_WEEKS - 1);",
+    "replace": "    let from = monday - 7 * SPAN_WEEKS;",
+    "test": "consistency_counts_sessions_due_and_finished_over_four_weeks"
+  },
+  {
+    "name": "bars are not scaled to the top athlete",
+    "file": "crates/core/src/view.rs",
+    "find": "            row.fill = Some(shown * 100 / top);",
+    "replace": "            row.fill = Some(shown);",
+    "test": "each_lift_compares_the_athletes_maxes_and_logged_weights_as_bars"
+  },
+  {
+    "name": "an athlete adds athletes",
+    "file": "crates/core/src/api.rs",
+    "find": "        \"athlete.add\" => {\n            let data = need_data(&st)?;\n            if !data.is_coach() {\n                return Err(s.t(\"err_not_coach\"));\n            }",
+    "replace": "        \"athlete.add\" => {\n            let data = need_data(&st)?;",
+    "test": "the_coach_adds_an_athlete_with_a_name_a_monday_and_a_goal"
+  },
+  {
+    "name": "a name of any length is added",
+    "file": "crates/core/src/data.rs",
+    "find": "            if name.is_empty() || name.chars().count() > MAX_NAME {",
+    "replace": "            if name.is_empty() {",
+    "test": "the_coach_adds_an_athlete_with_a_name_a_monday_and_a_goal"
   }
 ]

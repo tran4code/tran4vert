@@ -1932,3 +1932,146 @@ fn a_rival_on_another_week_who_finished_today_still_counts() {
     });
     assert!(!q.has_panel("popup"));
 }
+
+// ---- the coach's dashboard and adding an athlete ----
+
+fn team_data(data: &mut Value) {
+    let f = |athlete: u64, date: &str| json!({"athlete": athlete, "cycle": "c1", "week": 1, "dow": 0, "at": "x", "date": date});
+    data["finishes"] = json!([
+        f(1, "2026-11-30"),
+        f(1, "2026-12-01"),
+        f(1, "2026-12-03"),
+        f(1, "2026-12-07"),
+        f(3, "2026-12-01")
+    ]);
+}
+
+fn coach_with(today: &str, change: impl FnOnce(&mut Value)) -> Page {
+    let mut data: Value = serde_json::from_str(&remote("coach")).unwrap();
+    change(&mut data);
+    let mut p = Page::open(today);
+    p.act("data.load", &data.to_string());
+    p.act("athlete.pick", "1");
+    p.act("screen.show", "coach");
+    p
+}
+
+#[test]
+fn the_coach_dashboard_says_where_each_athlete_is_and_comes_first() {
+    let p = coach_with("2026-12-08", team_data);
+    assert_eq!(p.ui["panels"][0]["id"], "team-where");
+    assert_eq!(
+        p.row("where-1")["detail"],
+        "Cycle One, week 2 of 4. Started Mon 30 Nov."
+    );
+    assert!(p.row("where-1").get("marker").is_none());
+    let today = coach_with("2026-12-08", |d| {
+        team_data(d);
+        d["finishes"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"athlete": 1, "cycle": "c1", "week": 2, "dow": 1, "at": "x", "date": "2026-12-08"}));
+    });
+    assert_eq!(today.row("where-1")["marker"], "Finished today");
+}
+
+#[test]
+fn consistency_counts_sessions_due_and_finished_over_four_weeks() {
+    // From Monday 2026-11-16 to Tuesday 2026-12-08: week one's six sessions, and Monday and Tuesday of week two = 8 due.
+    let p = coach_with("2026-12-08", team_data);
+    assert_eq!(
+        p.panel("team-consistency")["heading"],
+        "Sessions finished, last 4 weeks"
+    );
+    // Four weeks: this week and the three before, from Monday 16 Nov.
+    assert_eq!(
+        p.panel("team-consistency")["text"],
+        "Sessions due since Mon 16 Nov, and how many each athlete finished."
+    );
+    assert_eq!(p.row("consistency-1")["detail"], "4 of 8 · 50%");
+    assert_eq!(p.row("consistency-1")["fill"], 50);
+    assert_eq!(p.row("consistency-2")["detail"], "0 of 8 · 0%");
+    // One of eight is 12.5%, cut down to 12.
+    assert_eq!(p.row("consistency-3")["detail"], "1 of 8 · 12%");
+    assert_eq!(p.row("consistency-3")["fill"], 12);
+}
+
+#[test]
+fn the_week_by_week_chart_shows_six_weeks_with_their_tallies() {
+    let p = coach_with("2026-12-08", team_data);
+    let rows = p.panel("team-weeks-1")["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[0]["label"], "2 Nov");
+    assert_eq!(rows[0]["detail"], "None");
+    assert_eq!(p.row("week-1-2026-11-30")["label"], "30 Nov");
+    assert_eq!(p.row("week-1-2026-11-30")["detail"], "3 of 6");
+    assert_eq!(p.row("week-1-2026-11-30")["fill"], 50);
+    // This week so far: Monday and Tuesday due, Monday finished.
+    assert_eq!(p.row("week-1-2026-12-07")["detail"], "1 of 2");
+}
+
+#[test]
+fn each_lift_compares_the_athletes_maxes_and_logged_weights_as_bars() {
+    let p = coach_with("2026-12-08", |d| {
+        team_data(d);
+        d["logs"] = json!([{"athlete": 2, "cycle": "c1", "week": 1, "dow": 1, "block": 1, "set": 4, "weight": 230, "date": "2026-12-01"}]);
+    });
+    // Anvil squat: Sam's max 305 is the top; Jo's max is 225 and Jo logged 230; Pat has neither.
+    assert_eq!(p.row("lift-anvil_squat-1")["detail"], "305 lb max");
+    assert_eq!(p.row("lift-anvil_squat-1")["fill"], 100);
+    assert_eq!(
+        p.row("lift-anvil_squat-2")["detail"],
+        "225 lb max · 230 lb logged"
+    );
+    // 230 of 305 is 75.4%, cut down to 75.
+    assert_eq!(p.row("lift-anvil_squat-2")["fill"], 75);
+    assert_eq!(p.row("lift-anvil_squat-3")["detail"], "No max yet");
+    assert_eq!(p.row("lift-anvil_squat-3")["fill"], 0);
+    assert_eq!(p.row("lift-anvil_squat-1")["category"], "strength");
+    // A lift nobody has a number for is left out.
+    assert!(!p.has_panel("team-lift-stone_press"));
+}
+
+#[test]
+fn the_coach_adds_an_athlete_with_a_name_a_monday_and_a_goal() {
+    let mut p = coach_with("2026-12-08", |_| {});
+    assert_eq!(p.panel("add-athlete")["fields"][1]["value"], "2026-12-07");
+    p.act(
+        "athlete.add",
+        &form("", json!({"name": " Lee ", "start": "2026-12-07", "goal": "46"})),
+    );
+    assert_eq!(p.requests()[0]["rpc"], "add_athlete");
+    assert_eq!(
+        p.requests()[0]["args"],
+        json!({"name": "Lee", "start": "2026-12-07", "goal": 46})
+    );
+    let request = p.requests()[0].to_string();
+    p.act("data.apply", &request);
+    assert_eq!(p.row("where-4")["label"], "Lee");
+    for (name, start, goal) in [
+        ("", "2026-12-07", "46"),
+        ("Lee", "2026-12-08", "46"),
+        ("Lee", "2026-12-07", "41"),
+        ("Lee", "2026-12-07", ""),
+        (&"x".repeat(41)[..], "2026-12-07", "46"),
+    ] {
+        let e = p
+            .try_act(
+                "athlete.add",
+                &form("", json!({"name": name, "start": start, "goal": goal})),
+            )
+            .unwrap_err();
+        assert_eq!(
+            e, "Check the name, that the start is a Monday, and the goal.",
+            "{name:?} {start} {goal}"
+        );
+    }
+    let mut a = Page::signed_in("2026-12-08", "athlete", 1);
+    let e = a
+        .try_act(
+            "athlete.add",
+            &form("", json!({"name": "Lee", "start": "2026-12-07", "goal": "46"})),
+        )
+        .unwrap_err();
+    assert_eq!(e, "That needs the coach passcode.");
+}

@@ -6,6 +6,7 @@
   --line: #c9cfd6;
   --soft: #f1f3f5;
   --tap: 44px;
+  --bar: #1c7ed6;
   /* One colour for each lift category. Each is always shown with its word too. */
   --cat-power: #e8590c; --cat-strength: #1c7ed6; --cat-calf: #9c36b5; --cat-accessory: #e0a800; --cat-isometric: #12a15c;
   --text: 18px;
@@ -194,3 +195,21 @@ section[data-kind="popup"] h2 { color: var(--accent); }
 section[data-kind="popup"] p { font-size: 1.15em; font-weight: 600; }
 @keyframes pop { from { transform: scale(0.92); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { section[data-kind="popup"] .card { animation: none; } }
+
+/* ---- the coach's dashboard: bars that say their numbers in words ---- */
+.chart { display: grid; gap: 0.15em; margin: 0.5em 0; }
+.chart li { display: grid; grid-template-columns: 4.8em 1fr; gap: 0.1em 0.6em; align-items: center; border: 0; padding: 0.3em 0; }
+/* Week by week: six short columns side by side, each with its week and its tally under it. */
+.chart.weeks { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.35em; align-items: start; }
+.chart.weeks li { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.15em; padding: 0; }
+.chart.weeks .track { width: 100%; height: 4.5em; display: flex; align-items: flex-end; border-radius: 8px; }
+.chart.weeks .fill { width: 100%; height: calc(var(--fill) * 1%); border-radius: 6px; }
+.chart.weeks .bar-label, .chart.weeks .bar-value { line-height: 1.15; }
+.chart.weeks .bar-label { order: 1; }
+.chart.weeks .bar-value { order: 2; grid-column: auto; }
+.chart li[data-category] { border-left: 0; padding-left: 0; }
+.chart .bar-label { font-weight: 700; overflow-wrap: anywhere; }
+.chart .track { display: block; height: 1.1em; background: var(--soft); border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.chart .fill { display: block; height: 100%; width: calc(var(--fill) * 1%); background: var(--cat, var(--bar)); border-radius: 999px; }
+.chart .bar-value { grid-column: 2; color: var(--muted); }
+#coach-tools { border-top: 3px solid var(--ink); margin-top: 1.5em; }
